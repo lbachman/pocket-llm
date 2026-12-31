@@ -1,4 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pocket LLM</string>
+    <string name="active_model">Active model</string>
+    <string name="no_model_loaded">No model loaded. Import a model, then tap Load model below.</string>
+    <string name="load_model">Load model</string>
+    <string name="model_loading">Loading model…</string>
+    <string name="model_loaded">Loaded</string>
+    <string name="model_ready">Ready on this device</string>
+    <string name="unload_model">Unload model</string>
+    <string name="model_unloading">Unloading model…</string>
+    <string name="cancel_model_load">Cancel loading</string>
+    <string name="model_cancelling">Cancelling loading…</string>
+    <string name="model_unload_explanation">One model is loaded at a time. Loading another releases the current model first. Unloading frees memory and keeps the saved file.</string>
+    <string name="model_download_no_browser">No browser could open the download link. Install or enable a browser and try again.</string>
+    <string name="model_download_heading">Find a model for your phone</string>
+    <string name="model_download_instructions">Download one model from Hugging Face in your browser, then return and choose the GGUF file from Downloads to import it. All four options use Q4_K_M quantization.</string>
+    <string name="model_hardware_guidance">RAM ranges are suggested starting points. Speed and memory use also depend on your chipset, available memory and conversation length. Download size is not the amount of RAM needed.</string>
+    <string name="download_model">Download %1$s</string>
+
+    <string name="model_tiny_name">SmolLM2 360M Instruct</string>
+    <string name="model_tiny_details">Tiny · 271 MB download · Try with 4 GB+ RAM</string>
+    <string name="model_tiny_guidance">The smallest download for older or entry-level phones. Best for testing basic English prompts; answers are more limited.</string>
+    <string name="model_tiny_url" translatable="false">https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf?download=true</string>
+
+    <string name="model_starter_name">Llama 3.2 1B Instruct</string>
+    <string name="model_starter_details">Start here · 808 MB download · Try with 6 GB+ RAM</string>
+    <string name="model_starter_guidance">Our starting recommendation for basic chat, including initial testing on the Galaxy S21 Ultra.</string>
+    <string name="model_starter_url" translatable="false">https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf?download=true</string>
+
+    <string name="model_balanced_name">Qwen3 1.7B</string>
+    <string name="model_balanced_details">Medium · 1.28 GB download · Try with 8 GB+ RAM</string>
+    <string name="model_balanced_guidance">An alternative for multilingual chat on phones with more memory. Longer reasoning responses can take more time.</string>
+    <string name="model_balanced_url" translatable="false">https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf?download=true</string>
+
+    <string name="model_larger_name">Llama 3.2 3B Instruct</string>
+    <string name="model_larger_details">Larger · 2.02 GB download · Try with 12 GB+ RAM</string>
+    <string name="model_larger_guidance">An option for phones with more memory and processing power. Allow more storage and expect slower generation than the 1B version on the same phone.</string>
+    <string name="model_larger_url" translatable="false">https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf?download=true</string>
 </resources>
