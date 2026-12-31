@@ -1,12 +1,12 @@
-# GGUF model loading
+# Local GGUF inference
 
 PLLM-10 uses llama.cpp v1.3.0, commit e805ea6e42950253a1e01e3eb66f7fb147d5648b.
 CMake downloads the source archive on the first native build and verifies its SHA-256.
 Its MIT notice is packaged in assets/licenses/llama.cpp.txt.
 
 The initial build supports ARM64 Android 10+ with the CPU backend, four threads,
-and a 2,048-token context. GPU/NPU acceleration and prompt generation are not part
-of this requirement. No model weights are bundled with the APK.
+and a 2,048-token context. PLLM-2 adds single-prompt generation; GPU/NPU
+acceleration is not included. No model weights are bundled with the APK.
 
 Install NDK 30.0.16248370 and CMake 3.31.6 through Android Studio's SDK Manager
 for a standard build. A project-local NDK at .native-tools/android-ndk-r30 is also
@@ -28,3 +28,26 @@ the instrumentation argument modelPath (a path readable by the test app).
 For device fixtures, use the debug app's private cache via adb exec-in run-as;
 files pushed by adb into Android/data can be inaccessible to instrumentation.
 Keep these fixtures separate from imported models and remove them after testing.
+
+## Prompt submission (PLLM-2)
+
+Send requires a nonblank prompt and a ready model. The session snapshots the exact
+draft and serializes generation on the same worker used for model loading. A
+running request blocks duplicate sends and model changes. Draft editing remains
+available, and a failed request preserves both the draft and the loaded model.
+
+The native engine formats one user message with the GGUF's embedded chat template,
+tokenizes it and checks the actual context budget before evaluation. Unsupported
+templates fail explicitly. Each independent request clears the KV state before
+and after evaluation. There is no conversation history or streamed output yet.
+The initial decoder uses greedy sampling with a maximum of 256 output tokens;
+the UI identifies replies stopped at that limit. JNI passes UTF-8 byte arrays.
+
+Generation closes its sampler and batch on all paths. Closing the session requests
+cancellation through llama.cpp's CPU abort callback before destroying the model.
+Native kernels are optimized in debug APKs as well as release APKs.
+
+The real-model instrumentation checks generation, fresh contexts on repeat sends,
+Unicode prompts, overlong input, cancellation and subsequent reuse. The separate
+PromptSubmissionEndToEndTest uses a disposable imported-model record to test the
+actual Load/Send/reply UI and recreation, and removes only its own test record.

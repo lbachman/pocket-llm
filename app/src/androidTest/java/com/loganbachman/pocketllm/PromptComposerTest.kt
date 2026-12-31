@@ -53,4 +53,9 @@ class PromptComposerTest {
         input.performScrollTo().assertTextContains("A draft\nwith a second line")
         assertEquals(TextRange(3), input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
     }
+
+    @Test fun sendStaysDisabledWithoutALoadedModelEvenWithText() {
+        compose.onNodeWithTag("prompt_input").performTextInput("Hello")
+        compose.onNodeWithTag("send_prompt").performScrollTo().assertIsNotEnabled()
+    }
 }

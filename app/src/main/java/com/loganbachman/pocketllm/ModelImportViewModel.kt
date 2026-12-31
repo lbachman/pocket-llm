@@ -43,6 +43,7 @@ class ModelImportViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
     val sessionState = session.state
+    val submissionState = session.submission
 
     init {
         viewModelScope.launch {
@@ -100,6 +101,11 @@ class ModelImportViewModel(application: Application) : AndroidViewModel(applicat
 
     fun unloadModel() = session.unload()
     fun cancelModelLoad() = session.cancelLoad()
+
+    fun submitPrompt(prompt: String): Boolean {
+        if (state.value.initializing || state.value.importing) return false
+        return session.submit(prompt)
+    }
 
     override fun onCleared() {
         session.close()

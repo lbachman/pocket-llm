@@ -78,19 +78,100 @@ class ModelSessionTest {
         } finally { session.close() }
     }
 
+    @Test fun rejectsBlankAndUnloadedSubmissions() {
+        val engine = FakeEngine()
+        val session = ModelSession(engine)
+        try {
+            assertFalse(session.submit("hello"))
+            session.load(model("chat"))
+            await { session.state.value is ModelSessionState.Ready }
+            assertFalse(session.submit("  \n  "))
+            assertEquals(0, engine.prompts.size)
+            assertEquals(PromptSubmissionState.Idle, session.submission.value)
+        } finally { session.close() }
+    }
+
+    @Test fun submitsExactPromptAndReturnsToReady() {
+        val engine = FakeEngine()
+        val session = ModelSession(engine)
+        try {
+            session.load(model("chat"))
+            await { session.state.value is ModelSessionState.Ready }
+            val prompt = "  Hello 🌍\n世界  "
+            assertTrue(session.submit(prompt))
+            await { session.state.value is ModelSessionState.Ready && session.submission.value is PromptSubmissionState.Completed }
+            assertEquals(listOf(prompt), engine.prompts.toList())
+            val completed = session.submission.value as PromptSubmissionState.Completed
+            assertEquals(prompt, completed.prompt)
+            assertEquals("Test reply", completed.result.text)
+        } finally { session.close() }
+    }
+
+    @Test fun blocksDuplicateSendAndModelChangesDuringGeneration() {
+        val engine = FakeEngine(blockGeneration = true)
+        val session = ModelSession(engine)
+        try {
+            session.load(model("chat"))
+            await { session.state.value is ModelSessionState.Ready }
+            assertTrue(session.submit("first"))
+            assertTrue(engine.generating.await(5, TimeUnit.SECONDS))
+            assertFalse(session.submit("second"))
+            session.load(model("ignored"))
+            session.unload()
+            assertTrue(session.state.value is ModelSessionState.Generating)
+            engine.finishGeneration.countDown()
+            await { session.state.value is ModelSessionState.Ready }
+            assertEquals(listOf("first"), engine.prompts.toList())
+            assertEquals("chat.gguf", engine.active)
+        } finally { session.close() }
+    }
+
+    @Test fun generationFailureKeepsModelReadyAndAllowsRetry() {
+        val engine = FakeEngine()
+        val session = ModelSession(engine)
+        try {
+            session.load(model("chat"))
+            await { session.state.value is ModelSessionState.Ready }
+            engine.failGeneration = true
+            session.submit("too long")
+            await { session.state.value is ModelSessionState.Ready && session.submission.value is PromptSubmissionState.Failed }
+            assertEquals("chat.gguf", engine.active)
+            engine.failGeneration = false
+            assertTrue(session.submit("retry"))
+            await { session.state.value is ModelSessionState.Ready && session.submission.value is PromptSubmissionState.Completed }
+        } finally { session.close() }
+    }
+
+    @Test fun closeCancelsGenerationBeforeDestroyingTheEngine() {
+        val engine = FakeEngine(blockGeneration = true)
+        val session = ModelSession(engine)
+        session.load(model("chat"))
+        await { session.state.value is ModelSessionState.Ready }
+        session.submit("hello")
+        assertTrue(engine.generating.await(5, TimeUnit.SECONDS))
+        session.close()
+        assertTrue(engine.closed.await(5, TimeUnit.SECONDS))
+        assertTrue(engine.sawCancellation)
+        assertNull(engine.active)
+    }
+
     private fun await(condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         while (!condition() && System.nanoTime() < deadline) Thread.sleep(5)
         assertTrue("Session did not reach the expected state", condition())
     }
 
-    private class FakeEngine(private val block: Boolean = false) : InferenceEngine {
+    private class FakeEngine(private val block: Boolean = false, private val blockGeneration: Boolean = false) : InferenceEngine {
         val events = CopyOnWriteArrayList<String>()
         val started = CountDownLatch(1)
         val closed = CountDownLatch(1)
+        val generating = CountDownLatch(1)
+        val finishGeneration = CountDownLatch(1)
+        val prompts = CopyOnWriteArrayList<String>()
         @Volatile var active: String? = null
         @Volatile var fail = false
         @Volatile var sawCancellation = false
+        @Volatile var failGeneration = false
         override fun load(file: File, cancelled: AtomicBoolean): String {
             events += "load:${file.name}"
             started.countDown()
@@ -104,6 +185,21 @@ class ModelSessionTest {
             return "Test model"
         }
         override fun unload() { events += "unload"; active = null }
+        override fun generate(prompt: String, cancelled: AtomicBoolean, maxTokens: Int): GenerationResult {
+            check(active != null)
+            prompts += prompt
+            generating.countDown()
+            if (blockGeneration) {
+                while (!finishGeneration.await(5, TimeUnit.MILLISECONDS)) {
+                    if (cancelled.get()) {
+                        sawCancellation = true
+                        throw java.util.concurrent.CancellationException()
+                    }
+                }
+            }
+            if (failGeneration) throw IOException("Generation failed")
+            return GenerationResult("Test reply", 2, false)
+        }
         override fun close() { active = null; closed.countDown() }
     }
 }

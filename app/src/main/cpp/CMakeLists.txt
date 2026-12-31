@@ -3,6 +3,8 @@ project(pocketllm LANGUAGES C CXX)
 
 include(FetchContent)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# Keep the native math kernels optimized even in an Android debug APK.
+add_compile_options("$<$<CONFIG:Debug>:-O2>")
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)

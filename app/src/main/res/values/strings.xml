@@ -6,6 +6,13 @@
     <string name="prompt_placeholder">Write your message…</string>
     <string name="prompt_draft_hint">Write and edit your draft here. It stays when you rotate your phone or change models.</string>
     <string name="clear_prompt">Clear prompt</string>
+    <string name="send_prompt">Send</string>
+    <string name="prompt_generating">Generating a reply…</string>
+    <string name="prompt_load_model_hint">Load a model to send your prompt.</string>
+    <string name="prompt_single_request_hint">Each prompt starts fresh, without earlier messages. Your draft stays here so you can edit and retry.</string>
+    <string name="reply_heading">Latest reply</string>
+    <string name="reply_empty">The model returned no reply text. Try a different prompt.</string>
+    <string name="reply_limit">Reply stopped at the 256-token limit.</string>
     <string name="active_model">Active model</string>
     <string name="no_model_loaded">No model loaded. Import a model, then tap Load model below.</string>
     <string name="load_model">Load model</string>

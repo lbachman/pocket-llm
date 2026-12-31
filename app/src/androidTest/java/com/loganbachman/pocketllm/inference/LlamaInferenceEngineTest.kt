@@ -25,6 +25,13 @@ class LlamaInferenceEngineTest {
         } finally { file.delete() }
     }
 
+    @Test fun submissionRequiresALoadedModel() {
+        val engine = LlamaInferenceEngine()
+        try {
+            assertThrows(IllegalStateException::class.java) { engine.generate("Hello", AtomicBoolean(false), 8) }
+        } finally { engine.close() }
+    }
+
     @Test fun realModelLoadsUnloadsAndLoadsAgainWhenFixtureIsProvided() {
         val path = InstrumentationRegistry.getArguments().getString("modelPath")
         org.junit.Assume.assumeTrue("Pass -e modelPath with a real GGUF fixture", !path.isNullOrBlank())
@@ -36,6 +43,20 @@ class LlamaInferenceEngineTest {
             val engine = LlamaInferenceEngine()
             try {
                 assertTrue(engine.load(fixture, AtomicBoolean(false)).isNotBlank())
+                val prompt = "Reply with exactly the word hello."
+                val first = engine.generate(prompt, AtomicBoolean(false), 8)
+                assertTrue("Expected text from the loaded model", first.text.isNotBlank())
+                assertTrue(first.outputTokens in 1..8)
+                val repeated = engine.generate(prompt, AtomicBoolean(false), 8)
+                assertEquals("Independent requests must not reuse prior KV state", first, repeated)
+                assertThrows(IllegalArgumentException::class.java) {
+                    engine.generate("word ".repeat(3000), AtomicBoolean(false), 8)
+                }
+                assertTrue(engine.generate("Say hi to 🌍. Answer briefly.", AtomicBoolean(false), 8).text.isNotBlank())
+                assertThrows(java.util.concurrent.CancellationException::class.java) {
+                    engine.generate("Hello", AtomicBoolean(true), 8)
+                }
+                assertTrue(engine.generate(prompt, AtomicBoolean(false), 8).text.isNotBlank())
                 engine.unload()
                 assertTrue(engine.load(fixture, AtomicBoolean(false)).isNotBlank())
                 engine.unload()

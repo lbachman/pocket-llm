@@ -6,12 +6,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** All operations run on the session's single worker thread. */
 interface InferenceEngine : AutoCloseable {
     fun load(file: File, cancelled: AtomicBoolean): String
+    fun generate(prompt: String, cancelled: AtomicBoolean, maxTokens: Int = 256): GenerationResult
     fun unload()
 }
+
+data class GenerationResult(val text: String, val outputTokens: Int, val limitReached: Boolean)
+
+internal class NativeGenerationResult(val bytes: ByteArray, val outputTokens: Int, val limitReached: Boolean)
 
 internal class NativeBridge {
     external fun create(): Long
     external fun load(handle: Long, path: String, cancelled: AtomicBoolean): String
+    external fun generate(handle: Long, prompt: ByteArray, maxTokens: Int, cancelled: AtomicBoolean): NativeGenerationResult
     external fun unload(handle: Long)
     external fun destroy(handle: Long)
 }
@@ -32,6 +38,15 @@ internal class LlamaInferenceEngine : InferenceEngine {
 
     override fun unload() {
         if (handle != 0L) bridge.unload(handle)
+    }
+
+    override fun generate(prompt: String, cancelled: AtomicBoolean, maxTokens: Int): GenerationResult {
+        check(handle != 0L) { "Load a model before sending a prompt." }
+        require(prompt.isNotBlank()) { "Enter a prompt before sending." }
+        require(prompt.length <= 65536) { "Shorten the prompt and try again." }
+        require(maxTokens in 1..256) { "The response limit must be between 1 and 256 tokens." }
+        val result = bridge.generate(handle, prompt.toByteArray(Charsets.UTF_8), maxTokens, cancelled)
+        return GenerationResult(result.bytes.toString(Charsets.UTF_8), result.outputTokens, result.limitReached)
     }
 
     override fun close() {

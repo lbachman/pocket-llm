@@ -36,6 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.loganbachman.pocketllm.inference.ModelSessionState
 import com.loganbachman.pocketllm.inference.isBusy
+import com.loganbachman.pocketllm.inference.PromptSubmissionState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 
 private data class ModelDownloadOption(
     val nameRes: Int,
@@ -55,7 +61,10 @@ private val modelDownloads = listOf(
 fun ModelImportScreen(viewModel: ModelImportViewModel, promptViewModel: PromptDraftViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val session by viewModel.sessionState.collectAsStateWithLifecycle()
+    val submission by viewModel.submissionState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::import)
     }
@@ -76,7 +85,23 @@ fun ModelImportScreen(viewModel: ModelImportViewModel, promptViewModel: PromptDr
             ModelSessionCard(session, viewModel::unloadModel, viewModel::cancelModelLoad)
         }
         item(key = "prompt_composer") {
-            PromptComposer(promptViewModel.value, promptViewModel::updateValue, promptViewModel::clear)
+            PromptComposer(
+                value = promptViewModel.value,
+                onValueChange = promptViewModel::updateValue,
+                onClear = promptViewModel::clear,
+                modelReady = session is ModelSessionState.Ready,
+                busy = state.initializing || state.importing || session.isBusy,
+                generating = session is ModelSessionState.Generating,
+                onSend = {
+                    if (viewModel.submitPrompt(promptViewModel.value.text)) {
+                        keyboard?.hide()
+                        focus.clearFocus()
+                    }
+                },
+            )
+        }
+        if (submission !is PromptSubmissionState.Idle) {
+            item(key = "latest_reply") { PromptReplyCard(submission) }
         }
         item {
             Card(Modifier.fillMaxWidth()) {
@@ -125,11 +150,12 @@ fun ModelImportScreen(viewModel: ModelImportViewModel, promptViewModel: PromptDr
             }
         }
         items(state.models, key = { it.id }) { model ->
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth().testTag("model_${model.id}")) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(model.displayName, style = MaterialTheme.typography.titleMedium)
                     Text("${Formatter.formatFileSize(context, model.sizeBytes)} · Saved on this device")
-                    val loaded = (session as? ModelSessionState.Ready)?.model?.id == model.id
+                    val loaded = (session as? ModelSessionState.Ready)?.model?.id == model.id ||
+                        (session as? ModelSessionState.Generating)?.ready?.model?.id == model.id
                     val loading = (session as? ModelSessionState.Loading)?.model?.id == model.id
                     Button(
                         onClick = { viewModel.loadModel(model.id) },
@@ -184,6 +210,10 @@ private fun ModelSessionCard(state: ModelSessionState, onUnload: () -> Unit, onC
                     Text(stringResource(R.string.model_ready), color = MaterialTheme.colorScheme.primary)
                     OutlinedButton(onClick = onUnload) { Text(stringResource(R.string.unload_model)) }
                 }
+                is ModelSessionState.Generating -> {
+                    Text(state.ready.model.displayName)
+                    Text(stringResource(R.string.prompt_generating))
+                }
                 ModelSessionState.Unloading -> {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(stringResource(R.string.model_unloading))
@@ -195,6 +225,48 @@ private fun ModelSessionCard(state: ModelSessionState, onUnload: () -> Unit, onC
                 )
             }
             Text(stringResource(R.string.model_unload_explanation), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun PromptReplyCard(state: PromptSubmissionState) {
+    if (state is PromptSubmissionState.Idle) return
+    val prompt = when (state) {
+        is PromptSubmissionState.Running -> state.prompt
+        is PromptSubmissionState.Completed -> state.prompt
+        is PromptSubmissionState.Failed -> state.prompt
+        PromptSubmissionState.Idle -> return
+    }
+    val modelName = when (state) {
+        is PromptSubmissionState.Running -> state.modelName
+        is PromptSubmissionState.Completed -> state.modelName
+        is PromptSubmissionState.Failed -> state.modelName
+        PromptSubmissionState.Idle -> return
+    }
+    Card(Modifier.fillMaxWidth().testTag("prompt_reply")) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.reply_heading), style = MaterialTheme.typography.titleMedium)
+            Text(modelName, style = MaterialTheme.typography.bodySmall)
+            Text(prompt, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            when (state) {
+                is PromptSubmissionState.Running -> {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.prompt_generating))
+                }
+                is PromptSubmissionState.Completed -> {
+                    SelectionContainer {
+                        Text(state.result.text.ifBlank { stringResource(R.string.reply_empty) })
+                    }
+                    if (state.result.limitReached) Text(stringResource(R.string.reply_limit), style = MaterialTheme.typography.bodySmall)
+                }
+                is PromptSubmissionState.Failed -> Text(
+                    state.message,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                PromptSubmissionState.Idle -> Unit
+            }
         }
     }
 }

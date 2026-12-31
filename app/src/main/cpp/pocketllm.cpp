@@ -4,6 +4,8 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <vector>
+#include <algorithm>
 
 namespace {
 struct ModelDeleter { void operator()(llama_model * p) const { llama_model_free(p); } };
@@ -40,6 +42,46 @@ struct Cancellation {
 };
 
 bool progress(float, void * data) { return !static_cast<Cancellation *>(data)->cancelled(); }
+bool abort_generation(void * data) { return static_cast<Cancellation *>(data)->cancelled(); }
+
+struct GlobalReference {
+    JNIEnv * env;
+    jobject value;
+    ~GlobalReference() { if (value) env->DeleteGlobalRef(value); }
+};
+
+struct RequestContext {
+    llama_context * context;
+    RequestContext(llama_context * ctx, Cancellation * cancellation) : context(ctx) {
+        if (!llama_get_memory(context)) throw std::invalid_argument("This model cannot run text chat. Choose a decoder-only chat model.");
+        llama_memory_clear(llama_get_memory(context), true);
+        llama_set_abort_callback(context, abort_generation, cancellation);
+    }
+    ~RequestContext() {
+        llama_set_abort_callback(context, nullptr, nullptr);
+        llama_memory_clear(llama_get_memory(context), true);
+    }
+};
+
+struct SamplerDeleter { void operator()(llama_sampler * p) const { llama_sampler_free(p); } };
+struct BatchDeleter { void operator()(llama_batch_ext * p) const { llama_batch_ext_free(p); } };
+
+void evaluate(llama_context * context, llama_batch_ext * batch, const llama_token * tokens,
+              int count, int position, const Cancellation & cancellation) {
+    if (cancellation.cancelled()) throw std::runtime_error("cancelled");
+    llama_batch_ext_clear(batch);
+    for (int i = 0; i < count; ++i) {
+        const int index = llama_batch_ext_add_token(batch, 0, tokens[i]);
+        const llama_pos token_position = position + i;
+        if (index < 0 || !llama_batch_ext_set_pos(batch, index, &token_position)) {
+            throw std::runtime_error("Could not prepare the prompt for the model.");
+        }
+    }
+    if (!llama_batch_ext_set_output_logits(batch, count - 1, true) ||
+        llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+        throw std::runtime_error("The model could not process this request. Try a shorter prompt.");
+    }
+}
 }
 
 extern "C" JNIEXPORT jlong JNICALL
@@ -114,4 +156,105 @@ Java_com_loganbachman_pocketllm_inference_NativeBridge_unload(JNIEnv *, jobject,
 extern "C" JNIEXPORT void JNICALL
 Java_com_loganbachman_pocketllm_inference_NativeBridge_destroy(JNIEnv *, jobject, jlong handle) {
     delete reinterpret_cast<Engine *>(handle);
+}
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_com_loganbachman_pocketllm_inference_NativeBridge_generate(
+        JNIEnv * env, jobject, jlong handle, jbyteArray prompt_bytes, jint max_tokens, jobject cancel_flag) {
+    auto * engine = reinterpret_cast<Engine *>(handle);
+    if (!engine || !engine->model || !engine->context) {
+        throw_java(env, "java/lang/IllegalStateException", "Load a model before sending a prompt.");
+        return nullptr;
+    }
+    GlobalReference flag{env, env->NewGlobalRef(cancel_flag)};
+    if (!flag.value) return nullptr;
+    JavaVM * vm = nullptr;
+    env->GetJavaVM(&vm);
+    jclass flag_class = env->GetObjectClass(cancel_flag);
+    jmethodID get = env->GetMethodID(flag_class, "get", "()Z");
+    env->DeleteLocalRef(flag_class);
+    Cancellation cancellation{vm, flag.value, get};
+    try {
+        const auto size = env->GetArrayLength(prompt_bytes);
+        if (size <= 0 || size > 65536 || max_tokens < 1 || max_tokens > 256) {
+            throw std::invalid_argument("Shorten the prompt and try again.");
+        }
+        std::string prompt(size, '\0');
+        env->GetByteArrayRegion(prompt_bytes, 0, size, reinterpret_cast<jbyte *>(prompt.data()));
+        if (env->ExceptionCheck()) return nullptr;
+        if (prompt.find('\0') != std::string::npos) {
+            throw std::invalid_argument("The prompt contains an unsupported null character.");
+        }
+        const char * chat_template = llama_model_chat_template(engine->model.get(), nullptr);
+        if (!chat_template) throw std::invalid_argument("This model has no chat template. Choose an instruction-tuned chat model.");
+        const llama_chat_message message{"user", prompt.c_str()};
+        std::vector<char> formatted(prompt.size() * 2 + 1024);
+        int formatted_size = llama_chat_apply_template(chat_template, &message, 1, true, formatted.data(), formatted.size());
+        if (formatted_size < 0 || formatted_size > 262144) {
+            throw std::invalid_argument("This model's chat template is not supported yet. Choose another chat model.");
+        }
+        if (formatted_size > static_cast<int>(formatted.size())) {
+            formatted.resize(formatted_size);
+            if (llama_chat_apply_template(chat_template, &message, 1, true, formatted.data(), formatted.size()) != formatted_size) {
+                throw std::runtime_error("Could not format the prompt for this model.");
+            }
+        }
+        const auto * vocab = llama_model_get_vocab(engine->model.get());
+        const int required = llama_tokenize(vocab, formatted.data(), formatted_size, nullptr, 0, true, true);
+        const int capacity = static_cast<int>(llama_n_ctx(engine->context.get())) - max_tokens;
+        if (required >= 0 || required < -capacity) {
+            throw std::invalid_argument("The prompt is too long for the current context. Shorten it and try again.");
+        }
+        std::vector<llama_token> tokens(-required);
+        const int token_count = llama_tokenize(vocab, formatted.data(), formatted_size, tokens.data(), tokens.size(), true, true);
+        if (token_count <= 0 || token_count > capacity) throw std::runtime_error("Could not tokenize the prompt.");
+
+        RequestContext request(engine->context.get(), &cancellation);
+        std::unique_ptr<llama_batch_ext, BatchDeleter> batch(llama_batch_ext_init(engine->context.get()));
+        std::unique_ptr<llama_sampler, SamplerDeleter> sampler(llama_sampler_init_greedy());
+        if (!batch || !sampler) throw std::runtime_error("Not enough memory to start this request.");
+        for (int offset = 0; offset < token_count; offset += 128) {
+            evaluate(engine->context.get(), batch.get(), tokens.data() + offset,
+                     std::min(128, token_count - offset), offset, cancellation);
+        }
+
+        std::string output;
+        int generated = 0;
+        bool finished = false;
+        while (generated < max_tokens) {
+            if (cancellation.cancelled()) throw std::runtime_error("cancelled");
+            const llama_token next = llama_sampler_sample(sampler.get(), engine->context.get(), -1);
+            if (llama_vocab_is_eog(vocab, next)) { finished = true; break; }
+            std::vector<char> piece(256);
+            int length = llama_token_to_piece(vocab, next, piece.data(), piece.size(), 0, false);
+            if (length < 0) {
+                piece.resize(-length);
+                length = llama_token_to_piece(vocab, next, piece.data(), piece.size(), 0, false);
+            }
+            if (length < 0) throw std::runtime_error("Could not read the model's reply.");
+            output.append(piece.data(), length);
+            ++generated;
+            if (generated < max_tokens) {
+                evaluate(engine->context.get(), batch.get(), &next, 1, token_count + generated - 1, cancellation);
+            }
+        }
+        if (cancellation.cancelled()) throw std::runtime_error("cancelled");
+        // Use real UTF-8 bytes across JNI, including emoji and non-Latin text.
+        jbyteArray bytes = env->NewByteArray(output.size());
+        if (!bytes) return nullptr;
+        env->SetByteArrayRegion(bytes, 0, output.size(), reinterpret_cast<const jbyte *>(output.data()));
+        jclass result_class = env->FindClass("com/loganbachman/pocketllm/inference/NativeGenerationResult");
+        jmethodID constructor = env->GetMethodID(result_class, "<init>", "([BIZ)V");
+        jobject result = env->NewObject(result_class, constructor, bytes, generated, !finished);
+        env->DeleteLocalRef(bytes);
+        env->DeleteLocalRef(result_class);
+        return result;
+    } catch (const std::invalid_argument & error) {
+        throw_java(env, "java/lang/IllegalArgumentException", error.what());
+    } catch (const std::exception & error) {
+        const bool cancelled = cancellation.cancelled();
+        throw_java(env, cancelled ? "java/util/concurrent/CancellationException" : "java/io/IOException",
+                   cancelled ? "Request cancelled." : error.what());
+    }
+    return nullptr;
 }
