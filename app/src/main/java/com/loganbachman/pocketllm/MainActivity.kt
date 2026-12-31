@@ -17,6 +17,9 @@ class MainActivity : ComponentActivity() {
     private val importViewModel by lazy {
         ViewModelProvider(this)[ModelImportViewModel::class.java]
     }
+    private val promptViewModel by lazy {
+        ViewModelProvider(this)[PromptDraftViewModel::class.java]
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,7 +29,7 @@ class MainActivity : ComponentActivity() {
                 colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    ModelImportScreen(importViewModel)
+                    ModelImportScreen(importViewModel, promptViewModel)
                 }
             }
         }

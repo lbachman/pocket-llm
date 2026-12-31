@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pocket LLM</string>
+    <string name="prompt_heading">Your prompt</string>
+    <string name="prompt_label">Prompt</string>
+    <string name="prompt_placeholder">Write your message…</string>
+    <string name="prompt_draft_hint">Write and edit your draft here. It stays when you rotate your phone or change models.</string>
+    <string name="clear_prompt">Clear prompt</string>
     <string name="active_model">Active model</string>
     <string name="no_model_loaded">No model loaded. Import a model, then tap Load model below.</string>
     <string name="load_model">Load model</string>

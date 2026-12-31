@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,7 +52,7 @@ private val modelDownloads = listOf(
 )
 
 @Composable
-fun ModelImportScreen(viewModel: ModelImportViewModel) {
+fun ModelImportScreen(viewModel: ModelImportViewModel, promptViewModel: PromptDraftViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val session by viewModel.sessionState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -60,7 +61,7 @@ fun ModelImportScreen(viewModel: ModelImportViewModel) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
         contentPadding = PaddingValues(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -73,6 +74,9 @@ fun ModelImportScreen(viewModel: ModelImportViewModel) {
         }
         item {
             ModelSessionCard(session, viewModel::unloadModel, viewModel::cancelModelLoad)
+        }
+        item(key = "prompt_composer") {
+            PromptComposer(promptViewModel.value, promptViewModel::updateValue, promptViewModel::clear)
         }
         item {
             Card(Modifier.fillMaxWidth()) {
