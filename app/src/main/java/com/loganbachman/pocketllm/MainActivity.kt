@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
                 colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    ModelImportScreen(importViewModel, promptViewModel)
+                    PocketLlmScreen(importViewModel, promptViewModel)
                 }
             }
         }

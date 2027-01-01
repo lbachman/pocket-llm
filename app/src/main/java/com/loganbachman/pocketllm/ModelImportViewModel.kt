@@ -43,7 +43,7 @@ class ModelImportViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
     val sessionState = session.state
-    val submissionState = session.submission
+    val conversation = session.conversation
 
     init {
         viewModelScope.launch {

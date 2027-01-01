@@ -25,10 +25,9 @@ val ModelSessionState.isBusy: Boolean
     get() = this is ModelSessionState.Loading || this is ModelSessionState.Unloading || this is ModelSessionState.Generating
 
 sealed interface PromptSubmissionState {
-    data object Idle : PromptSubmissionState
-    data class Running(val prompt: String, val modelName: String) : PromptSubmissionState
+    data class Running(val prompt: String, val modelName: String, val text: String = "") : PromptSubmissionState
     data class Completed(val prompt: String, val modelName: String, val result: GenerationResult) : PromptSubmissionState
-    data class Failed(val prompt: String, val modelName: String, val message: String) : PromptSubmissionState
+    data class Failed(val prompt: String, val modelName: String, val message: String, val partialText: String) : PromptSubmissionState
 }
 
 /** Owns native resources independently of Compose, and serializes every engine operation. */
@@ -43,8 +42,8 @@ internal class ModelSession(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutableState = MutableStateFlow<ModelSessionState>(ModelSessionState.Unloaded)
     val state = mutableState.asStateFlow()
-    private val mutableSubmission = MutableStateFlow<PromptSubmissionState>(PromptSubmissionState.Idle)
-    val submission = mutableSubmission.asStateFlow()
+    private val mutableConversation = MutableStateFlow<List<PromptSubmissionState>>(emptyList())
+    val conversation = mutableConversation.asStateFlow()
     private var cancelled = AtomicBoolean(false)
     private var closed = false
 
@@ -107,20 +106,27 @@ internal class ModelSession(
         cancelled = cancellation
         val generating = ModelSessionState.Generating(ready)
         mutableState.value = generating
-        mutableSubmission.value = PromptSubmissionState.Running(prompt, ready.model.displayName)
+        val previous = conversation.value
+        mutableConversation.value = previous + PromptSubmissionState.Running(prompt, ready.model.displayName)
         scope.launch {
+            val partial = StringBuilder()
             try {
-                val result = engine.generate(prompt, cancellation)
+                val result = engine.generate(prompt, cancellation) { delta ->
+                    if (!cancellation.get()) {
+                        partial.append(delta)
+                        mutableConversation.value = previous + PromptSubmissionState.Running(prompt, ready.model.displayName, partial.toString())
+                    }
+                }
                 synchronized(this@ModelSession) {
                     if (closed || cancellation.get()) throw CancellationException()
-                    mutableSubmission.value = PromptSubmissionState.Completed(prompt, ready.model.displayName, result)
+                    mutableConversation.value = previous + PromptSubmissionState.Completed(prompt, ready.model.displayName, result)
                 }
             } catch (_: CancellationException) {
-                mutableSubmission.value = PromptSubmissionState.Failed(prompt, ready.model.displayName, "Request cancelled.")
+                mutableConversation.value = previous + PromptSubmissionState.Failed(prompt, ready.model.displayName, "Request cancelled.", partial.toString())
             } catch (_: LinkageError) {
-                mutableSubmission.value = PromptSubmissionState.Failed(prompt, ready.model.displayName, "The model engine could not generate a reply on this device.")
+                mutableConversation.value = previous + PromptSubmissionState.Failed(prompt, ready.model.displayName, "The model engine could not generate a reply on this device.", partial.toString())
             } catch (error: Exception) {
-                mutableSubmission.value = PromptSubmissionState.Failed(prompt, ready.model.displayName, error.message ?: "Could not generate a reply. Please try again.")
+                mutableConversation.value = previous + PromptSubmissionState.Failed(prompt, ready.model.displayName, error.message ?: "Could not generate a reply. Please try again.", partial.toString())
             } finally {
                 synchronized(this@ModelSession) {
                     if (!closed && state.value === generating) mutableState.value = ready

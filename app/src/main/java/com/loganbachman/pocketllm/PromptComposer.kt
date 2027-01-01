@@ -5,10 +5,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,38 +36,56 @@ internal fun PromptComposer(
     generating: Boolean,
     onSend: () -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.prompt_heading), style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = value,
-                onValueChange = onValueChange,
-                label = { Text(stringResource(R.string.prompt_label)) },
-                placeholder = { Text(stringResource(R.string.prompt_placeholder)) },
-                minLines = 3,
-                maxLines = 8,
-                singleLine = false,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Default,
-                ),
-                modifier = Modifier.fillMaxWidth().testTag("prompt_input"),
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        if (!modelReady && !generating) {
+            Text(
+                stringResource(R.string.prompt_load_model_hint),
+                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
             )
-            Text(stringResource(R.string.prompt_draft_hint), style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(when {
-                generating -> R.string.prompt_generating
-                !modelReady -> R.string.prompt_load_model_hint
-                else -> R.string.prompt_single_request_hint
-            }), style = MaterialTheme.typography.bodySmall)
-            Button(
-                onClick = onSend,
-                enabled = modelReady && !busy && !generating && value.text.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().testTag("send_prompt"),
-            ) {
-                Text(stringResource(if (generating) R.string.prompt_generating else R.string.send_prompt))
-            }
-            TextButton(onClick = onClear, enabled = value.text.isNotEmpty()) {
-                Text(stringResource(R.string.clear_prompt))
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                TextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    label = { Text(stringResource(R.string.prompt_label)) },
+                    placeholder = { Text(stringResource(R.string.prompt_placeholder)) },
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Default,
+                    ),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("prompt_input"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onClear, enabled = value.text.isNotEmpty()) {
+                        Text(stringResource(R.string.clear_prompt))
+                    }
+                    Button(
+                        onClick = onSend,
+                        enabled = modelReady && !busy && !generating && value.text.isNotBlank(),
+                        modifier = Modifier.testTag("send_prompt"),
+                    ) {
+                        Text(stringResource(R.string.send_prompt))
+                    }
+                }
             }
         }
     }

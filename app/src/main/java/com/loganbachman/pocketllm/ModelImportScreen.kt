@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -38,7 +40,8 @@ import com.loganbachman.pocketllm.inference.ModelSessionState
 import com.loganbachman.pocketllm.inference.isBusy
 import com.loganbachman.pocketllm.inference.PromptSubmissionState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -58,51 +61,63 @@ private val modelDownloads = listOf(
 )
 
 @Composable
-fun ModelImportScreen(viewModel: ModelImportViewModel, promptViewModel: PromptDraftViewModel) {
+internal fun ChatScreen(viewModel: ModelImportViewModel, promptViewModel: PromptDraftViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val session by viewModel.sessionState.collectAsStateWithLifecycle()
-    val submission by viewModel.submissionState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val conversation by viewModel.conversation.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    var displayedTurns by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(conversation.size) {
+        if (conversation.size > displayedTurns) listState.scrollToItem(0)
+        displayedTurns = conversation.size
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    Column(Modifier.fillMaxSize().imePadding()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("conversation"),
+            reverseLayout = true,
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(conversation.size, key = { conversation.lastIndex - it }) { position ->
+                val index = conversation.lastIndex - position
+                PromptReplyCard(conversation[index], position == 0)
+            }
+        }
+        PromptComposer(
+            value = promptViewModel.value,
+            onValueChange = promptViewModel::updateValue,
+            onClear = promptViewModel::clear,
+            modelReady = session is ModelSessionState.Ready,
+            busy = state.initializing || state.importing || session.isBusy,
+            generating = session is ModelSessionState.Generating,
+            onSend = {
+                if (viewModel.submitPrompt(promptViewModel.value.text)) {
+                    keyboard?.hide()
+                    focus.clearFocus()
+                }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun ModelsScreen(viewModel: ModelImportViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val session by viewModel.sessionState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::import)
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Pocket LLM", style = MaterialTheme.typography.headlineLarge)
-                Text("Bring your own model", style = MaterialTheme.typography.titleLarge)
-                Text("Import a GGUF file from your phone to get started.")
-            }
-        }
-        item {
-            ModelSessionCard(session, viewModel::unloadModel, viewModel::cancelModelLoad)
-        }
-        item(key = "prompt_composer") {
-            PromptComposer(
-                value = promptViewModel.value,
-                onValueChange = promptViewModel::updateValue,
-                onClear = promptViewModel::clear,
-                modelReady = session is ModelSessionState.Ready,
-                busy = state.initializing || state.importing || session.isBusy,
-                generating = session is ModelSessionState.Generating,
-                onSend = {
-                    if (viewModel.submitPrompt(promptViewModel.value.text)) {
-                        keyboard?.hide()
-                        focus.clearFocus()
-                    }
-                },
-            )
-        }
-        if (submission !is PromptSubmissionState.Idle) {
-            item(key = "latest_reply") { PromptReplyCard(submission) }
-        }
+        item { ModelSessionCard(session, viewModel::unloadModel, viewModel::cancelModelLoad) }
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -230,27 +245,26 @@ private fun ModelSessionCard(state: ModelSessionState, onUnload: () -> Unit, onC
 }
 
 @Composable
-private fun PromptReplyCard(state: PromptSubmissionState) {
-    if (state is PromptSubmissionState.Idle) return
+private fun PromptReplyCard(state: PromptSubmissionState, latest: Boolean) {
     val prompt = when (state) {
         is PromptSubmissionState.Running -> state.prompt
         is PromptSubmissionState.Completed -> state.prompt
         is PromptSubmissionState.Failed -> state.prompt
-        PromptSubmissionState.Idle -> return
     }
     val modelName = when (state) {
         is PromptSubmissionState.Running -> state.modelName
         is PromptSubmissionState.Completed -> state.modelName
         is PromptSubmissionState.Failed -> state.modelName
-        PromptSubmissionState.Idle -> return
     }
-    Card(Modifier.fillMaxWidth().testTag("prompt_reply")) {
+    Card(Modifier.fillMaxWidth().then(if (latest) Modifier.testTag("prompt_reply") else Modifier)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.reply_heading), style = MaterialTheme.typography.titleMedium)
-            Text(modelName, style = MaterialTheme.typography.bodySmall)
-            Text(prompt, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.you_heading), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            SelectionContainer { Text(prompt) }
+            androidx.compose.material3.HorizontalDivider()
+            Text(modelName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             when (state) {
                 is PromptSubmissionState.Running -> {
+                    if (state.text.isNotEmpty()) Text(state.text)
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(stringResource(R.string.prompt_generating))
                 }
@@ -260,12 +274,14 @@ private fun PromptReplyCard(state: PromptSubmissionState) {
                     }
                     if (state.result.limitReached) Text(stringResource(R.string.reply_limit), style = MaterialTheme.typography.bodySmall)
                 }
-                is PromptSubmissionState.Failed -> Text(
-                    state.message,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                PromptSubmissionState.Idle -> Unit
+                is PromptSubmissionState.Failed -> {
+                    if (state.partialText.isNotEmpty()) Text(state.partialText)
+                    Text(
+                        state.message,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
         }
     }

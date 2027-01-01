@@ -160,7 +160,7 @@ Java_com_loganbachman_pocketllm_inference_NativeBridge_destroy(JNIEnv *, jobject
 
 extern "C" JNIEXPORT jobject JNICALL
 Java_com_loganbachman_pocketllm_inference_NativeBridge_generate(
-        JNIEnv * env, jobject, jlong handle, jbyteArray prompt_bytes, jint max_tokens, jobject cancel_flag) {
+        JNIEnv * env, jobject, jlong handle, jbyteArray prompt_bytes, jint max_tokens, jobject cancel_flag, jobject stream) {
     auto * engine = reinterpret_cast<Engine *>(handle);
     if (!engine || !engine->model || !engine->context) {
         throw_java(env, "java/lang/IllegalStateException", "Load a model before sending a prompt.");
@@ -218,6 +218,12 @@ Java_com_loganbachman_pocketllm_inference_NativeBridge_generate(
                      std::min(128, token_count - offset), offset, cancellation);
         }
 
+        jclass stream_class = env->GetObjectClass(stream);
+        if (!stream_class) return nullptr;
+        jmethodID accept = env->GetMethodID(stream_class, "accept", "([B)V");
+        env->DeleteLocalRef(stream_class);
+        if (!accept) return nullptr;
+
         std::string output;
         int generated = 0;
         bool finished = false;
@@ -233,6 +239,14 @@ Java_com_loganbachman_pocketllm_inference_NativeBridge_generate(
             }
             if (length < 0) throw std::runtime_error("Could not read the model's reply.");
             output.append(piece.data(), length);
+            if (length > 0) {
+                jbyteArray chunk = env->NewByteArray(length);
+                if (!chunk) return nullptr;
+                env->SetByteArrayRegion(chunk, 0, length, reinterpret_cast<const jbyte *>(piece.data()));
+                if (!env->ExceptionCheck()) env->CallVoidMethod(stream, accept, chunk);
+                env->DeleteLocalRef(chunk);
+                if (env->ExceptionCheck()) return nullptr;
+            }
             ++generated;
             if (generated < max_tokens) {
                 evaluate(engine->context.get(), batch.get(), &next, 1, token_count + generated - 1, cancellation);

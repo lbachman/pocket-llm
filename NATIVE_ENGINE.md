@@ -39,7 +39,7 @@ available, and a failed request preserves both the draft and the loaded model.
 The native engine formats one user message with the GGUF's embedded chat template,
 tokenizes it and checks the actual context budget before evaluation. Unsupported
 templates fail explicitly. Each independent request clears the KV state before
-and after evaluation. There is no conversation history or streamed output yet.
+and after evaluation. Generated token bytes stream to the current conversation turn as complete UTF-8 characters become available.
 The initial decoder uses greedy sampling with a maximum of 256 output tokens;
 the UI identifies replies stopped at that limit. JNI passes UTF-8 byte arrays.
 

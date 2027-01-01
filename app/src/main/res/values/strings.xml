@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_models">Models</string>
+    <string name="open_navigation">Open navigation menu</string>
     <string name="app_name">Pocket LLM</string>
     <string name="prompt_heading">Your prompt</string>
     <string name="prompt_label">Prompt</string>
@@ -8,9 +11,9 @@
     <string name="clear_prompt">Clear prompt</string>
     <string name="send_prompt">Send</string>
     <string name="prompt_generating">Generating a reply…</string>
-    <string name="prompt_load_model_hint">Load a model to send your prompt.</string>
-    <string name="prompt_single_request_hint">Each prompt starts fresh, without earlier messages. Your draft stays here so you can edit and retry.</string>
-    <string name="reply_heading">Latest reply</string>
+    <string name="prompt_load_model_hint">Open Models from the menu to load a model.</string>
+    <string name="prompt_single_request_hint">Scroll down for earlier replies. The model sees only the prompt you send.</string>
+    <string name="you_heading">You</string>
     <string name="reply_empty">The model returned no reply text. Try a different prompt.</string>
     <string name="reply_limit">Reply stopped at the 256-token limit.</string>
     <string name="active_model">Active model</string>

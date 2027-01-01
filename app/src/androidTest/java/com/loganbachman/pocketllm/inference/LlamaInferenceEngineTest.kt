@@ -44,7 +44,9 @@ class LlamaInferenceEngineTest {
             try {
                 assertTrue(engine.load(fixture, AtomicBoolean(false)).isNotBlank())
                 val prompt = "Reply with exactly the word hello."
-                val first = engine.generate(prompt, AtomicBoolean(false), 8)
+                val streamed = StringBuilder()
+                val first = engine.generate(prompt, AtomicBoolean(false), 8) { streamed.append(it) }
+                assertEquals(first.text, streamed.toString())
                 assertTrue("Expected text from the loaded model", first.text.isNotBlank())
                 assertTrue(first.outputTokens in 1..8)
                 val repeated = engine.generate(prompt, AtomicBoolean(false), 8)

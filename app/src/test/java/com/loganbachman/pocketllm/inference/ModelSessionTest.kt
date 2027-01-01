@@ -87,7 +87,7 @@ class ModelSessionTest {
             await { session.state.value is ModelSessionState.Ready }
             assertFalse(session.submit("  \n  "))
             assertEquals(0, engine.prompts.size)
-            assertEquals(PromptSubmissionState.Idle, session.submission.value)
+            assertTrue(session.conversation.value.isEmpty())
         } finally { session.close() }
     }
 
@@ -99,12 +99,22 @@ class ModelSessionTest {
             await { session.state.value is ModelSessionState.Ready }
             val prompt = "  Hello 🌍\n世界  "
             assertTrue(session.submit(prompt))
-            await { session.state.value is ModelSessionState.Ready && session.submission.value is PromptSubmissionState.Completed }
+            await { session.state.value is ModelSessionState.Ready && session.conversation.value.lastOrNull() is PromptSubmissionState.Completed }
             assertEquals(listOf(prompt), engine.prompts.toList())
-            val completed = session.submission.value as PromptSubmissionState.Completed
+            val completed = session.conversation.value.lastOrNull() as PromptSubmissionState.Completed
             assertEquals(prompt, completed.prompt)
             assertEquals("Test reply", completed.result.text)
         } finally { session.close() }
+    }
+
+    @Test fun incompleteUtf8IsHeldAcrossTokenBoundaries() {
+        val updates = mutableListOf<String>()
+        val stream = TokenStream { updates.add(it) }
+        val bytes = "🌍".toByteArray()
+        stream.accept(byteArrayOf(65) + bytes.take(2).toByteArray())
+        assertEquals(listOf("A"), updates)
+        stream.accept(bytes.drop(2).toByteArray())
+        assertEquals(listOf("A", "🌍"), updates)
     }
 
     @Test fun blocksDuplicateSendAndModelChangesDuringGeneration() {
@@ -115,6 +125,7 @@ class ModelSessionTest {
             await { session.state.value is ModelSessionState.Ready }
             assertTrue(session.submit("first"))
             assertTrue(engine.generating.await(5, TimeUnit.SECONDS))
+            assertEquals("Test", (session.conversation.value.last() as PromptSubmissionState.Running).text)
             assertFalse(session.submit("second"))
             session.load(model("ignored"))
             session.unload()
@@ -134,11 +145,14 @@ class ModelSessionTest {
             await { session.state.value is ModelSessionState.Ready }
             engine.failGeneration = true
             session.submit("too long")
-            await { session.state.value is ModelSessionState.Ready && session.submission.value is PromptSubmissionState.Failed }
+            await { session.state.value is ModelSessionState.Ready && session.conversation.value.lastOrNull() is PromptSubmissionState.Failed }
             assertEquals("chat.gguf", engine.active)
             engine.failGeneration = false
+            val failure = session.conversation.value.single()
             assertTrue(session.submit("retry"))
-            await { session.state.value is ModelSessionState.Ready && session.submission.value is PromptSubmissionState.Completed }
+            await { session.state.value is ModelSessionState.Ready && session.conversation.value.lastOrNull() is PromptSubmissionState.Completed }
+            assertEquals(2, session.conversation.value.size)
+            assertEquals(failure, session.conversation.value.first())
         } finally { session.close() }
     }
 
@@ -185,9 +199,10 @@ class ModelSessionTest {
             return "Test model"
         }
         override fun unload() { events += "unload"; active = null }
-        override fun generate(prompt: String, cancelled: AtomicBoolean, maxTokens: Int): GenerationResult {
+        override fun generate(prompt: String, cancelled: AtomicBoolean, maxTokens: Int, onText: (String) -> Unit): GenerationResult {
             check(active != null)
             prompts += prompt
+            onText("Test")
             generating.countDown()
             if (blockGeneration) {
                 while (!finishGeneration.await(5, TimeUnit.MILLISECONDS)) {

@@ -14,7 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -45,22 +45,25 @@ class PromptSubmissionEndToEndTest {
         compose.waitUntil(120_000) { !keyguard.isKeyguardLocked }
         compose.waitUntil(10_000) { !viewModel.state.value.initializing }
         assertTrue("Fixture was not listed", viewModel.state.value.models.any { it.id == FIXTURE_ID })
+        val prompt = "Reply with exactly the word hello."
+        compose.onNodeWithTag("prompt_input").performTextReplacement(prompt)
+        compose.onNodeWithContentDescription("Open navigation menu").performClick()
+        compose.onNodeWithText("Models").performClick()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("model_$FIXTURE_ID"))
         compose.onNode(hasText("Load model") and hasAnyAncestor(hasTestTag("model_$FIXTURE_ID")))
             .performScrollTo().performClick()
         compose.waitUntil(120_000) { viewModel.sessionState.value !is ModelSessionState.Loading }
         assertTrue("Real test model did not load", viewModel.sessionState.value is ModelSessionState.Ready)
-        val prompt = "Reply with exactly the word hello."
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("prompt_input"))
-        compose.onNodeWithTag("prompt_input").performScrollTo().performTextReplacement("")
-        compose.onNodeWithTag("prompt_input").performTextInput(prompt)
-        compose.onNodeWithTag("send_prompt").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Open navigation menu").performClick()
+        compose.onNodeWithText("Chat").performClick()
+        compose.onNodeWithTag("prompt_input").assertTextContains(prompt)
+        compose.onNodeWithTag("send_prompt").assertIsEnabled().performClick()
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity {
             it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         compose.waitUntil(120_000) { viewModel.sessionState.value !is ModelSessionState.Generating }
-        val completed = viewModel.submissionState.value
+        val completed = viewModel.conversation.value.last()
         assertTrue("Expected a real completed response, got $completed", completed is PromptSubmissionState.Completed)
         completed as PromptSubmissionState.Completed
         assertEquals(prompt, completed.prompt)
@@ -68,8 +71,10 @@ class PromptSubmissionEndToEndTest {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("prompt_reply"))
         compose.onNodeWithTag("prompt_reply").performScrollTo()
         compose.onNodeWithText(completed.result.text).assertExists()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("prompt_input"))
-        compose.onNodeWithTag("prompt_input").performScrollTo().assertTextContains(prompt)
+        val history = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        val input = compose.onNodeWithTag("prompt_input").fetchSemanticsNode().boundsInRoot
+        assertTrue("Conversation must end above the pinned prompt field", history.bottom <= input.top)
+        compose.onNodeWithTag("prompt_input").assertTextContains(prompt)
     }
 
     companion object {
