@@ -55,4 +55,6 @@
     <string name="model_larger_details">Larger · 2.02 GB download · Try with 12 GB+ RAM</string>
     <string name="model_larger_guidance">An option for phones with more memory and processing power. Allow more storage and expect slower generation than the 1B version on the same phone.</string>
     <string name="model_larger_url" translatable="false">https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf?download=true</string>
+    <string name="copy_response">Copy response</string>
+    <string name="response_copied">Response copied</string>
 </resources>

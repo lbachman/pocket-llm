@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -288,13 +289,11 @@ private fun PromptReplyCard(state: PromptSubmissionState, latest: Boolean) {
                             Text(stringResource(if (state.stopping) R.string.prompt_stopping else R.string.prompt_generating))
                         }
                         is PromptSubmissionState.Completed -> {
-                            SelectionContainer {
-                                Text(state.result.text.ifBlank { stringResource(R.string.reply_empty) })
-                            }
+                            ReplyText(state.result.text)
                             if (state.result.limitReached) Text(stringResource(R.string.reply_limit), style = MaterialTheme.typography.bodySmall)
                         }
                         is PromptSubmissionState.Stopped -> {
-                            if (state.text.isNotEmpty()) SelectionContainer { Text(state.text) }
+                            if (state.text.isNotEmpty()) ReplyText(state.text)
                             Text(
                                 stringResource(R.string.reply_stopped),
                                 style = MaterialTheme.typography.bodySmall,
@@ -302,7 +301,7 @@ private fun PromptReplyCard(state: PromptSubmissionState, latest: Boolean) {
                             )
                         }
                         is PromptSubmissionState.Failed -> {
-                            if (state.partialText.isNotEmpty()) Text(state.partialText)
+                            if (state.partialText.isNotEmpty()) ReplyText(state.partialText)
                             Text(
                                 state.message,
                                 color = Color(0xFFFFB4B0),
@@ -344,5 +343,25 @@ private fun ModelDownloadCard(option: ModelDownloadOption, enabled: Boolean) {
                 Text(stringResource(R.string.download_model, modelName))
             }
         }
+    }
+}
+
+@Composable
+private fun ReplyText(response: String) {
+    if (response.isBlank()) {
+        Text(stringResource(R.string.reply_empty))
+        return
+    }
+    SelectionContainer { Text(response) }
+    val context = LocalContext.current
+    val label = stringResource(R.string.copy_response)
+    TextButton(onClick = {
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, response))
+        if (android.os.Build.VERSION.SDK_INT < 33) {
+            android.widget.Toast.makeText(context, R.string.response_copied, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }) {
+        Text(label, color = Color.White)
     }
 }
