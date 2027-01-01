@@ -7,6 +7,9 @@ import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -244,6 +247,12 @@ private fun ModelSessionCard(state: ModelSessionState, onUnload: () -> Unit, onC
     }
 }
 
+private val replyGradient = Brush.linearGradient(
+    listOf(Color(0xFF172940), Color(0xFF28213D), Color(0xFF163338)),
+)
+private val ReplyAccent = Color(0xFFB6DAED)
+private val ReplyText = Color(0xFFF3F2FA)
+
 @Composable
 private fun PromptReplyCard(state: PromptSubmissionState, latest: Boolean) {
     val prompt = when (state) {
@@ -257,30 +266,38 @@ private fun PromptReplyCard(state: PromptSubmissionState, latest: Boolean) {
         is PromptSubmissionState.Failed -> state.modelName
     }
     Card(Modifier.fillMaxWidth().then(if (latest) Modifier.testTag("prompt_reply") else Modifier)) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.you_heading), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            SelectionContainer { Text(prompt) }
-            androidx.compose.material3.HorizontalDivider()
-            Text(modelName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            when (state) {
-                is PromptSubmissionState.Running -> {
-                    if (state.text.isNotEmpty()) Text(state.text)
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.prompt_generating))
-                }
-                is PromptSubmissionState.Completed -> {
-                    SelectionContainer {
-                        Text(state.result.text.ifBlank { stringResource(R.string.reply_empty) })
+        Column {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.you_heading), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                SelectionContainer { Text(prompt) }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides ReplyText) {
+                Column(
+                    Modifier.fillMaxWidth().background(replyGradient).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(modelName, style = MaterialTheme.typography.labelLarge, color = ReplyAccent)
+                    when (state) {
+                        is PromptSubmissionState.Running -> {
+                            if (state.text.isNotEmpty()) Text(state.text)
+                            LinearProgressIndicator(Modifier.fillMaxWidth(), color = ReplyAccent, trackColor = Color(0xFF465169))
+                            Text(stringResource(R.string.prompt_generating))
+                        }
+                        is PromptSubmissionState.Completed -> {
+                            SelectionContainer {
+                                Text(state.result.text.ifBlank { stringResource(R.string.reply_empty) })
+                            }
+                            if (state.result.limitReached) Text(stringResource(R.string.reply_limit), style = MaterialTheme.typography.bodySmall)
+                        }
+                        is PromptSubmissionState.Failed -> {
+                            if (state.partialText.isNotEmpty()) Text(state.partialText)
+                            Text(
+                                state.message,
+                                color = Color(0xFFFFB4B0),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
                     }
-                    if (state.result.limitReached) Text(stringResource(R.string.reply_limit), style = MaterialTheme.typography.bodySmall)
-                }
-                is PromptSubmissionState.Failed -> {
-                    if (state.partialText.isNotEmpty()) Text(state.partialText)
-                    Text(
-                        state.message,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
                 }
             }
         }
