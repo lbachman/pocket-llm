@@ -34,7 +34,9 @@ internal fun PromptComposer(
     modelReady: Boolean,
     busy: Boolean,
     generating: Boolean,
+    stopping: Boolean,
     onSend: () -> Unit,
+    onStop: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -78,12 +80,22 @@ internal fun PromptComposer(
                     TextButton(onClick = onClear, enabled = value.text.isNotEmpty()) {
                         Text(stringResource(R.string.clear_prompt))
                     }
-                    Button(
-                        onClick = onSend,
-                        enabled = modelReady && !busy && !generating && value.text.isNotBlank(),
-                        modifier = Modifier.testTag("send_prompt"),
-                    ) {
-                        Text(stringResource(R.string.send_prompt))
+                    if (generating) {
+                        Button(
+                            onClick = onStop,
+                            enabled = !stopping,
+                            modifier = Modifier.testTag("stop_generation"),
+                        ) {
+                            Text(stringResource(if (stopping) R.string.prompt_stopping else R.string.stop_generation))
+                        }
+                    } else {
+                        Button(
+                            onClick = onSend,
+                            enabled = modelReady && !busy && value.text.isNotBlank(),
+                            modifier = Modifier.testTag("send_prompt"),
+                        ) {
+                            Text(stringResource(R.string.send_prompt))
+                        }
                     }
                 }
             }

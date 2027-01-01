@@ -169,6 +169,109 @@ class ModelSessionTest {
         assertNull(engine.active)
     }
 
+    @Test fun stopKeepsPartialReplyRejectsLateTokensAndWaitsForEngineCleanup() {
+        // Exercise cooperative cancellation, a late successful return, and an abort error.
+        for (outcome in StopOutcome.entries) {
+            val engine = StoppingEngine(outcome)
+            val session = ModelSession(engine)
+            try {
+                session.load(model("chat"))
+                await { session.state.value is ModelSessionState.Ready }
+                session.submit("earlier")
+                await { session.state.value is ModelSessionState.Ready }
+                val earlier = session.conversation.value.single()
+                session.submit("stop this")
+                assertTrue(engine.started.await(5, TimeUnit.SECONDS))
+
+                session.stopGeneration()
+                session.stopGeneration()
+                assertTrue(engine.cancellation.get())
+                assertTrue((session.state.value as ModelSessionState.Generating).stopping)
+                val running = session.conversation.value.last() as PromptSubmissionState.Running
+                assertTrue(running.stopping)
+                assertEquals("Partial 🌍", running.text)
+                assertFalse(session.submit("too soon"))
+                session.load(model("ignored"))
+                session.unload()
+                assertEquals("chat.gguf", engine.active)
+
+                engine.finish.countDown()
+                await { session.state.value is ModelSessionState.Ready }
+                val stopped = session.conversation.value.last() as PromptSubmissionState.Stopped
+                assertEquals("Partial 🌍", stopped.text)
+                assertEquals("stop this", stopped.prompt)
+                assertEquals(earlier, session.conversation.value.first())
+                assertEquals("chat.gguf", engine.active)
+                session.stopGeneration() // An idle stop cannot poison the next request.
+                assertTrue(session.submit("retry"))
+                await { session.state.value is ModelSessionState.Ready }
+                assertTrue(session.conversation.value.last() is PromptSubmissionState.Completed)
+                assertEquals(stopped, session.conversation.value[1])
+            } finally {
+                engine.finish.countDown()
+                session.close()
+            }
+        }
+    }
+
+    @Test fun canStopBeforeFirstTokenAndStopWhileIdleDoesNotCancelLoading() {
+        val engine = StoppingEngine(StopOutcome.Cancel, initialText = "")
+        val session = ModelSession(engine)
+        try {
+            session.stopGeneration()
+            assertEquals(ModelSessionState.Unloaded, session.state.value)
+            session.load(model("chat"))
+            session.stopGeneration()
+            await { session.state.value is ModelSessionState.Ready }
+            session.submit("stop this")
+            assertTrue(engine.started.await(5, TimeUnit.SECONDS))
+            session.stopGeneration()
+            engine.finish.countDown()
+            await { session.state.value is ModelSessionState.Ready }
+            assertEquals("", (session.conversation.value.single() as PromptSubmissionState.Stopped).text)
+            session.unload()
+            await { session.state.value == ModelSessionState.Unloaded }
+        } finally {
+            engine.finish.countDown()
+            session.close()
+        }
+    }
+
+    private enum class StopOutcome { Cancel, Return, Error }
+
+    private class StoppingEngine(
+        private val outcome: StopOutcome,
+        private val initialText: String = "Partial 🌍",
+    ) : InferenceEngine {
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        @Volatile lateinit var cancellation: AtomicBoolean
+        @Volatile var active: String? = null
+
+        override fun load(file: File, cancelled: AtomicBoolean): String {
+            active = file.name
+            return "Test model"
+        }
+        override fun generate(prompt: String, cancelled: AtomicBoolean, maxTokens: Int, onText: (String) -> Unit): GenerationResult {
+            assertFalse("A previous stop leaked into a new request", cancelled.get())
+            if (prompt == "stop this") {
+                cancellation = cancelled
+                onText(initialText)
+                started.countDown()
+                check(finish.await(5, TimeUnit.SECONDS))
+                onText(" late text")
+                when (outcome) {
+                    StopOutcome.Cancel -> throw java.util.concurrent.CancellationException()
+                    StopOutcome.Error -> throw IOException("Native abort")
+                    StopOutcome.Return -> Unit
+                }
+            }
+            return GenerationResult("Completed", 1, false)
+        }
+        override fun unload() { active = null }
+        override fun close() { active = null }
+    }
+
     private fun await(condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         while (!condition() && System.nanoTime() < deadline) Thread.sleep(5)

@@ -11,6 +11,9 @@
     <string name="clear_prompt">Clear prompt</string>
     <string name="send_prompt">Send</string>
     <string name="prompt_generating">Generating a reply…</string>
+    <string name="stop_generation">Stop</string>
+    <string name="prompt_stopping">Stopping…</string>
+    <string name="reply_stopped">Stopped</string>
     <string name="prompt_load_model_hint">Open Models from the menu to load a model.</string>
     <string name="prompt_single_request_hint">Scroll down for earlier replies. The model sees only the prompt you send.</string>
     <string name="you_heading">You</string>

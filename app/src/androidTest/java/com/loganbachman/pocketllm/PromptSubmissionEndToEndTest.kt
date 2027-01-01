@@ -77,6 +77,44 @@ class PromptSubmissionEndToEndTest {
         compose.onNodeWithTag("prompt_input").assertTextContains(prompt)
     }
 
+    @Test fun stopsStreamingKeepsPartialReplyAcrossRecreationAndCanSendAgain() {
+        lateinit var viewModel: ModelImportViewModel
+        compose.activityRule.scenario.onActivity {
+            it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            viewModel = ViewModelProvider(it)[ModelImportViewModel::class.java]
+        }
+        val keyguard = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSystemService(KeyguardManager::class.java)
+        compose.waitUntil(120_000) { !keyguard.isKeyguardLocked }
+        compose.waitUntil(10_000) { !viewModel.state.value.initializing }
+        compose.runOnIdle { viewModel.loadModel(FIXTURE_ID) }
+        compose.waitUntil(120_000) { viewModel.sessionState.value !is ModelSessionState.Loading }
+        assertTrue(viewModel.sessionState.value is ModelSessionState.Ready)
+        val prompt = "Write a very long story about a journey, with many chapters and details."
+        compose.onNodeWithTag("prompt_input").performTextReplacement(prompt)
+        compose.onNodeWithTag("send_prompt").assertIsEnabled().performClick()
+        compose.waitUntil(120_000) {
+            (viewModel.conversation.value.lastOrNull() as? PromptSubmissionState.Running)?.text?.isNotEmpty() == true ||
+                viewModel.sessionState.value is ModelSessionState.Ready
+        }
+        val running = viewModel.conversation.value.last() as PromptSubmissionState.Running
+        compose.onNodeWithTag("stop_generation").assertIsEnabled().performClick()
+        compose.waitUntil(120_000) { viewModel.sessionState.value is ModelSessionState.Ready }
+        val stopped = viewModel.conversation.value.single() as PromptSubmissionState.Stopped
+        assertTrue(stopped.text.startsWith(running.text))
+        compose.onNodeWithText("Stopped").assertExists()
+        compose.onNodeWithTag("prompt_input").assertTextContains(prompt)
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Stopped").assertExists()
+        compose.onNodeWithText(stopped.text).assertExists()
+        compose.onNodeWithTag("prompt_input").assertTextContains(prompt)
+        compose.onNodeWithTag("prompt_input").performTextReplacement("Reply with exactly the word hello.")
+        compose.onNodeWithTag("send_prompt").assertIsEnabled().performClick()
+        compose.waitUntil(120_000) { viewModel.sessionState.value is ModelSessionState.Ready }
+        assertEquals(stopped, viewModel.conversation.value.first())
+        assertTrue(viewModel.conversation.value.last() is PromptSubmissionState.Completed)
+    }
+
     companion object {
         private const val FIXTURE_ID = "d2a823a0-977f-4bf4-85b9-87effac6f315"
         private var fixtureDirectory: File? = null

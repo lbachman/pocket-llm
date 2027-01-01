@@ -16,7 +16,7 @@ sealed interface ModelSessionState {
     data object Unloaded : ModelSessionState
     data class Loading(val model: ImportedModel, val cancelling: Boolean = false) : ModelSessionState
     data class Ready(val model: ImportedModel, val description: String) : ModelSessionState
-    data class Generating(val ready: Ready) : ModelSessionState
+    data class Generating(val ready: Ready, val stopping: Boolean = false) : ModelSessionState
     data object Unloading : ModelSessionState
     data class Error(val message: String) : ModelSessionState
 }
@@ -25,8 +25,9 @@ val ModelSessionState.isBusy: Boolean
     get() = this is ModelSessionState.Loading || this is ModelSessionState.Unloading || this is ModelSessionState.Generating
 
 sealed interface PromptSubmissionState {
-    data class Running(val prompt: String, val modelName: String, val text: String = "") : PromptSubmissionState
+    data class Running(val prompt: String, val modelName: String, val text: String = "", val stopping: Boolean = false) : PromptSubmissionState
     data class Completed(val prompt: String, val modelName: String, val result: GenerationResult) : PromptSubmissionState
+    data class Stopped(val prompt: String, val modelName: String, val text: String) : PromptSubmissionState
     data class Failed(val prompt: String, val modelName: String, val message: String, val partialText: String) : PromptSubmissionState
 }
 
@@ -112,9 +113,11 @@ internal class ModelSession(
             val partial = StringBuilder()
             try {
                 val result = engine.generate(prompt, cancellation) { delta ->
-                    if (!cancellation.get()) {
-                        partial.append(delta)
-                        mutableConversation.value = previous + PromptSubmissionState.Running(prompt, ready.model.displayName, partial.toString())
+                    synchronized(this@ModelSession) {
+                        if (!closed && !cancellation.get()) {
+                            partial.append(delta)
+                            mutableConversation.value = previous + PromptSubmissionState.Running(prompt, ready.model.displayName, partial.toString())
+                        }
                     }
                 }
                 synchronized(this@ModelSession) {
@@ -122,18 +125,35 @@ internal class ModelSession(
                     mutableConversation.value = previous + PromptSubmissionState.Completed(prompt, ready.model.displayName, result)
                 }
             } catch (_: CancellationException) {
-                mutableConversation.value = previous + PromptSubmissionState.Failed(prompt, ready.model.displayName, "Request cancelled.", partial.toString())
+                mutableConversation.value = previous + PromptSubmissionState.Stopped(prompt, ready.model.displayName, partial.toString())
             } catch (_: LinkageError) {
                 mutableConversation.value = previous + PromptSubmissionState.Failed(prompt, ready.model.displayName, "The model engine could not generate a reply on this device.", partial.toString())
             } catch (error: Exception) {
-                mutableConversation.value = previous + PromptSubmissionState.Failed(prompt, ready.model.displayName, error.message ?: "Could not generate a reply. Please try again.", partial.toString())
+                synchronized(this@ModelSession) {
+                    mutableConversation.value = previous + if (cancellation.get()) {
+                        PromptSubmissionState.Stopped(prompt, ready.model.displayName, partial.toString())
+                    } else {
+                        PromptSubmissionState.Failed(prompt, ready.model.displayName, error.message ?: "Could not generate a reply. Please try again.", partial.toString())
+                    }
+                }
             } finally {
                 synchronized(this@ModelSession) {
-                    if (!closed && state.value === generating) mutableState.value = ready
+                    if (!closed && cancelled === cancellation) mutableState.value = ready
                 }
             }
         }
         return true
+    }
+
+    @Synchronized
+    fun stopGeneration() {
+        val generating = state.value as? ModelSessionState.Generating ?: return
+        if (closed || generating.stopping) return
+        cancelled.set(true)
+        mutableState.value = generating.copy(stopping = true)
+        val turns = conversation.value
+        val running = turns.lastOrNull() as? PromptSubmissionState.Running ?: return
+        mutableConversation.value = turns.dropLast(1) + running.copy(stopping = true)
     }
 
     @Synchronized

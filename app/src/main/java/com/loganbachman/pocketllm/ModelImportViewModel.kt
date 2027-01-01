@@ -101,6 +101,7 @@ class ModelImportViewModel(application: Application) : AndroidViewModel(applicat
 
     fun unloadModel() = session.unload()
     fun cancelModelLoad() = session.cancelLoad()
+    fun stopGeneration() = session.stopGeneration()
 
     fun submitPrompt(prompt: String): Boolean {
         if (state.value.initializing || state.value.importing) return false

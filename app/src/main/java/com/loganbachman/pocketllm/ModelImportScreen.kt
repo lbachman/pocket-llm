@@ -96,6 +96,8 @@ internal fun ChatScreen(viewModel: ModelImportViewModel, promptViewModel: Prompt
             modelReady = session is ModelSessionState.Ready,
             busy = state.initializing || state.importing || session.isBusy,
             generating = session is ModelSessionState.Generating,
+            stopping = (session as? ModelSessionState.Generating)?.stopping == true,
+            onStop = viewModel::stopGeneration,
             onSend = {
                 if (viewModel.submitPrompt(promptViewModel.value.text)) {
                     keyboard?.hide()
@@ -230,7 +232,7 @@ private fun ModelSessionCard(state: ModelSessionState, onUnload: () -> Unit, onC
                 }
                 is ModelSessionState.Generating -> {
                     Text(state.ready.model.displayName)
-                    Text(stringResource(R.string.prompt_generating))
+                    Text(stringResource(if (state.stopping) R.string.prompt_stopping else R.string.prompt_generating))
                 }
                 ModelSessionState.Unloading -> {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -258,11 +260,13 @@ private fun PromptReplyCard(state: PromptSubmissionState, latest: Boolean) {
     val prompt = when (state) {
         is PromptSubmissionState.Running -> state.prompt
         is PromptSubmissionState.Completed -> state.prompt
+        is PromptSubmissionState.Stopped -> state.prompt
         is PromptSubmissionState.Failed -> state.prompt
     }
     val modelName = when (state) {
         is PromptSubmissionState.Running -> state.modelName
         is PromptSubmissionState.Completed -> state.modelName
+        is PromptSubmissionState.Stopped -> state.modelName
         is PromptSubmissionState.Failed -> state.modelName
     }
     Card(Modifier.fillMaxWidth().then(if (latest) Modifier.testTag("prompt_reply") else Modifier)) {
@@ -281,13 +285,21 @@ private fun PromptReplyCard(state: PromptSubmissionState, latest: Boolean) {
                         is PromptSubmissionState.Running -> {
                             if (state.text.isNotEmpty()) Text(state.text)
                             LinearProgressIndicator(Modifier.fillMaxWidth(), color = ReplyAccent, trackColor = Color(0xFF465169))
-                            Text(stringResource(R.string.prompt_generating))
+                            Text(stringResource(if (state.stopping) R.string.prompt_stopping else R.string.prompt_generating))
                         }
                         is PromptSubmissionState.Completed -> {
                             SelectionContainer {
                                 Text(state.result.text.ifBlank { stringResource(R.string.reply_empty) })
                             }
                             if (state.result.limitReached) Text(stringResource(R.string.reply_limit), style = MaterialTheme.typography.bodySmall)
+                        }
+                        is PromptSubmissionState.Stopped -> {
+                            if (state.text.isNotEmpty()) SelectionContainer { Text(state.text) }
+                            Text(
+                                stringResource(R.string.reply_stopped),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
                         }
                         is PromptSubmissionState.Failed -> {
                             if (state.partialText.isNotEmpty()) Text(state.partialText)

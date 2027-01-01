@@ -58,6 +58,15 @@ class LlamaInferenceEngineTest {
                 assertThrows(java.util.concurrent.CancellationException::class.java) {
                     engine.generate("Hello", AtomicBoolean(true), 8)
                 }
+                val stop = AtomicBoolean(false)
+                val partial = StringBuilder()
+                assertThrows(java.util.concurrent.CancellationException::class.java) {
+                    engine.generate("Write a long story about a journey.", stop) {
+                        partial.append(it)
+                        stop.set(true)
+                    }
+                }
+                assertTrue("Expected a token before stopping", partial.isNotEmpty())
                 assertTrue(engine.generate(prompt, AtomicBoolean(false), 8).text.isNotBlank())
                 engine.unload()
                 assertTrue(engine.load(fixture, AtomicBoolean(false)).isNotBlank())

@@ -29,6 +29,12 @@ For device fixtures, use the debug app's private cache via adb exec-in run-as;
 files pushed by adb into Android/data can be inaccessible to instrumentation.
 Keep these fixtures separate from imported models and remove them after testing.
 
+On a personal device, install the debug and test APKs with `adb install -r`, then
+run `adb shell am instrument -w -r` with the desired `-e class` / `-e modelPath`
+arguments and `com.loganbachman.pocketllm.test/androidx.test.runner.AndroidJUnitRunner`.
+Use a disposable device for Gradle's `connectedDebugAndroidTest`: its runner
+uninstalls the app after testing, removing private app data and imported models.
+
 ## Prompt submission (PLLM-2)
 
 Send requires a nonblank prompt and a ready model. The session snapshots the exact
@@ -46,6 +52,19 @@ the UI identifies replies stopped at that limit. JNI passes UTF-8 byte arrays.
 Generation closes its sampler and batch on all paths. Closing the session requests
 cancellation through llama.cpp's CPU abort callback before destroying the model.
 Native kernels are optimized in debug APKs as well as release APKs.
+
+## Stop generation (PLLM-5)
+
+While a reply is running, the composer replaces Send with Stop. Stop signals the
+same cancellation flag checked during prompt evaluation and token decoding by
+llama.cpp, including its CPU abort callback. The composer shows Stopping and
+blocks another send or model change until native cleanup finishes. The loaded
+model then returns to Ready without a reload.
+
+Stopped replies keep the complete UTF-8 text displayed before Stop, with a neutral
+Stopped label (including when stopped before the first token). Later token
+callbacks are ignored. The prompt draft and earlier turns are preserved, and
+rotation retains both an active stop request and the stopped result.
 
 The real-model instrumentation checks generation, fresh contexts on repeat sends,
 Unicode prompts, overlong input, cancellation and subsequent reuse. The separate
